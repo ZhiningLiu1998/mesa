@@ -13,10 +13,10 @@ import sklearn
 from sklearn.base import is_regressor
 from sklearn.ensemble import AdaBoostClassifier
 from sklearn.tree import DecisionTreeClassifier
-from sklearn.ensemble.forest import BaseForest
+from sklearn.ensemble._forest import BaseForest
 from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import normalize
-from sklearn.tree.tree import BaseDecisionTree
+from sklearn.tree._classes import BaseDecisionTree
 from sklearn.utils import check_random_state
 from sklearn.utils import check_X_y
 from sklearn.utils import check_array
@@ -153,11 +153,13 @@ class SMOTEBoost(AdaBoostClassifier):
         self.algorithm = algorithm
         self.smote = SMOTE(k_neighbors=k_neighbors,
                            random_state=random_state)
+        self.base_estimator = base_estimator
 
         super(SMOTEBoost, self).__init__(
-            base_estimator=base_estimator,
+            estimator=base_estimator,
             n_estimators=n_estimators,
             learning_rate=learning_rate,
+            algorithm=algorithm,
             random_state=random_state)
 
     def fit(self, X, y, sample_weight=None, minority_target=None):
@@ -484,11 +486,13 @@ class RAMOBoost(AdaBoostClassifier):
         self.algorithm = algorithm
         self.ramo = RankedMinorityOversampler(k_neighbors_1, k_neighbors_2,
                                               alpha, random_state=random_state)
+        self.base_estimator = base_estimator
 
         super(RAMOBoost, self).__init__(
-            base_estimator=base_estimator,
+            estimator=base_estimator,
             n_estimators=n_estimators,
             learning_rate=learning_rate,
+            algorithm=algorithm,
             random_state=random_state)
 
     def fit(self, X, y, sample_weight=None, minority_target=None):
@@ -758,11 +762,13 @@ class RUSBoost(AdaBoostClassifier):
         self.rus = RandomUnderSampler(with_replacement=with_replacement,
                                       return_indices=True,
                                       random_state=random_state)
+        self.base_estimator = base_estimator
 
         super(RUSBoost, self).__init__(
-            base_estimator=base_estimator,
+            estimator=base_estimator,
             n_estimators=n_estimators,
             learning_rate=learning_rate,
+            algorithm=algorithm,
             random_state=random_state)
 
     def fit(self, X, y, sample_weight=None, minority_target=None, verbose=False):
@@ -970,12 +976,12 @@ class SMOTEBagging():
             n_min_train = train_min.shape[0]
             N = int((n_maj/n_min_train)*(1-b)*100)
             ratio = min((n_min_train + N) / n_maj, 1)
-            df_k = train_maj.append(train_min)
+            df_k = pd.concat([train_maj, train_min])
 
             if N > 0:
                 X_train, y_train = SMOTE_IMB(
                     k_neighbors=min(5, len(train_min)-1), 
-                    ratio=ratio,
+                    sampling_strategy=ratio,
                     random_state=self.random_state,
                 ).fit_resample(
                     df_k[cols], df_k['label']
@@ -1041,7 +1047,7 @@ class UnderBagging():
             if verbose:
                 print ('{:<12s} | Iter: {} X_maj: {} X_rus: {} X_min: {}'.format(
                     'UnderBagging', ibagging, len(df_maj), len(train_maj), len(train_min)))
-            df_k = train_maj.append(train_min)
+            df_k = pd.concat([train_maj, train_min])
             X_train, y_train = df_k[cols], df_k['label']
             model = clone(self.base_estimator).fit(X_train, y_train)
             self.estimators_.append(model)
@@ -1103,7 +1109,7 @@ class BalanceCascade():
 
         # Algorithm start
         for ibagging in range(1, self.n_estimators):
-            df_train = df_maj.sample(n=n_min).append(df_min)
+            df_train = pd.concat([df_maj.sample(n=n_min), df_min])
             if visualize:
                 df_train.plot.scatter(x=0, y=1, s=3, c='label', colormap='coolwarm', title='Iter {} training set'.format(ibagging))
             if verbose:

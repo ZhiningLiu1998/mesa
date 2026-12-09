@@ -67,6 +67,7 @@ Links:
   - [Pros and Cons of MESA](#pros-and-cons-of-mesa)
 - [Requirements](#requirements)
 - [Usage](#usage)
+  - [4-fold stratified cross-validation](#4-fold-stratified-cross-validation)
   - [Running main.py](#running-mainpy)
   - [Running mesa-example.ipynb](#running-mesa-exampleipynb)
 - [Visualization and Results](#visualization-and-results)
@@ -117,29 +118,21 @@ The meta-state is formed by computing the error distribution on both the trainin
 Small datasets may cause the obtained error distribution statistics to be inaccurate/unstable, which will interfere with the meta-training process.
 
 # Requirements
-**Main dependencies:**
-- [Python](https://www.python.org/) (>=3.5)
-- [PyTorch](https://pytorch.org/) (=1.0.0)
-- [Gym](https://gym.openai.com/) (>=0.17.3)
-- [pandas](https://pandas.pydata.org/) (>=0.23.4)
-- [numpy](https://numpy.org/) (>=1.11)
-- [scikit-learn](https://scikit-learn.org/stable/) (>=0.20.1)
-- [imbalanced-learn](https://imbalanced-learn.readthedocs.io/en/stable/index.html) (=0.5.0, optional, for baseline methods)
 
-To install requirements, run:
+Use Python 3.11. [requirements.txt](requirements.txt) pins the other dependencies: PyTorch, Gymnasium, NumPy, pandas, scikit-learn, imbalanced-learn (for the baselines), tqdm, seaborn and Jupyter.
+
+To install them in a new virtual environment with CPU-only PyTorch, run:
 
 ```Shell
+python3.11 -m venv .venv          # Windows: py -3.11 -m venv .venv
+source .venv/bin/activate         # Windows: .venv\Scripts\activate
+pip install "torch>=2.6,<3" --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
 ```
 
-> **NOTE**: this implementation requires an old version of PyTorch (v1.0.0).
-> You may want to start a new conda environment to run our code. The step-by-step guide is as follows (using torch-cpu for an example):
-> - `conda create --name mesa python=3.7.11`
-> - `conda activate mesa`
-> - `conda install pytorch-cpu==1.0.0 torchvision-cpu==0.2.1 cpuonly -c pytorch`
-> - `pip install -r requirements.txt`
-> 
-> These commands should help you to get ready for running mesa. If you have any further questions, please feel free to open an issue or drop me an email.
+CPU-only PyTorch is enough unless you pass `--cuda`.
+
+> **NOTE**: The original code required Python 3.5+, PyTorch 1.0.0, Gym 0.17.3, scikit-learn 0.21 and imbalanced-learn 0.5.0. The paper's results and the figures in this README predate the move to the versions above, so numbers from the current setup may differ.
 
 # Usage
 
@@ -152,20 +145,55 @@ rater = Rater(args.metric)
 X_train, y_train, X_valid, y_valid, X_test, y_test = load_dataset(args.dataset)
 base_estimator = DecisionTreeClassifier()
 
-# meta-training
+# meta-training: train the meta-sampler
 mesa = Mesa(
     args=args, 
     base_estimator=base_estimator, 
     n_estimators=10)
 mesa.meta_fit(X_train, y_train, X_valid, y_valid, X_test, y_test)
 
-# ensemble training
+# ensemble training: build the ensemble used for prediction
 mesa.fit(X_train, y_train, X_valid, y_valid)
 
 # evaluate
 y_pred_test = mesa.predict_proba(X_test)[:, 1]
 score = rater.score(y_test, y_pred_test)
 ```
+
+`meta_fit` trains only the meta-sampler and leaves the ensemble empty, so call `fit` before `predict` or `predict_proba`. The `X_test, y_test` arguments of `meta_fit` are optional: they only add test scores to the training log, and the meta-sampler learns from the training and validation sets alone.
+
+## 4-fold stratified cross-validation
+
+To evaluate with a fixed validation set and 4-fold stratified cross-validation, i.e. a 60%/20%/20% training/validation/test split in each fold:
+
+1. Hold out a stratified 20% of the data as the validation set, shared by all folds.
+2. Split the other 80% into 4 stratified folds. Each fold is the test set once (20% of the data); the other three are the training set (60%).
+3. For each fold, create a new `Mesa`, call `meta_fit` and then `fit` with the training and validation sets, and score the test fold. The test fold takes no part in training or tuning.
+4. Report the mean and standard deviation of the 4 test scores.
+
+Every fold therefore trains its own meta-sampler and ensemble. The bundled Mammography files are already split this way: `Mammo_valid.csv` is the validation set, and `Mammo_train.csv` and `Mammo_test.csv` together are the 80% to split into folds. Continuing the example above:
+
+```python
+import numpy as np
+from sklearn.model_selection import StratifiedKFold
+
+# For data that is not pre-split, hold out the validation set first, e.g.
+# X, X_valid, y, y_valid = train_test_split(X_all, y_all, test_size=0.2, stratify=y_all, random_state=0)
+X = np.concatenate([X_train, X_test])
+y = np.concatenate([y_train, y_test])
+
+scores = []
+skf = StratifiedKFold(n_splits=4, shuffle=True, random_state=0)
+for train_index, test_index in skf.split(X, y):
+    mesa = Mesa(args=args, base_estimator=base_estimator, n_estimators=10)
+    mesa.meta_fit(X[train_index], y[train_index], X_valid, y_valid)
+    mesa.fit(X[train_index], y[train_index], X_valid, y_valid)
+    y_pred = mesa.predict_proba(X[test_index])[:, 1]
+    scores.append(rater.score(y[test_index], y_pred))
+print('test {}: {:.3f} +- {:.3f} over 4 folds'.format(args.metric, np.mean(scores), np.std(scores)))
+```
+
+`stratifiedKFoldTest` in [mesa-example.ipynb](https://github.com/ZhiningLiu1998/mesa/blob/master/mesa-example.ipynb) follows these steps for MESA on Mammography, repeating the 4-fold split 10 times. The outputs saved in the notebook predate this per-fold meta-training: the earlier code meta-trained one meta-sampler on `Mammo_train.csv` before cross-validation and reused it in every fold, so its test folds overlapped the meta-training data and its MESA run times did not include meta-training.
 
 ## Running [main.py](https://github.com/ZhiningLiu1998/mesa/blob/master/main.py)
 

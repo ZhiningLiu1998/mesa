@@ -9,7 +9,7 @@ import os
 import torch
 import pandas as pd
 import numpy as np
-from gym import spaces
+from gymnasium import spaces
 from sac_src.sac import SAC
 from sac_src.replay_memory import ReplayMemory
 from environment import EnsembleTrainingEnv
@@ -63,7 +63,7 @@ class Mesa(EnsembleTrainingEnv):
 
         # state-size = 2 x num_bins
         state_size = int(args.num_bins*2)
-        action_space = spaces.Box(low=0.0, high=1.0, shape=[1], dtype=np.float32)
+        action_space = spaces.Box(low=0.0, high=1.0, shape=(1,), dtype=np.float32)
 
         self.args = args
         self.n_estimators = n_estimators
@@ -127,16 +127,17 @@ class Mesa(EnsembleTrainingEnv):
                 next_state, reward, done, info = self.env.step(action[0])
                 reward = reward * self.args.reward_coefficient
                 self.memory.push(state, action, reward, next_state, float(done))
+                state = next_state
 
                 # update meta-sampler parameters
                 if num_steps > self.args.start_steps:
                     for i in range(self.args.updates_per_step):
                         _, _, _, _, _ = self.meta_sampler.update_parameters(
                             self.memory, self.args.batch_size, num_updates)
-                        num_updates += self.args.updates_per_step
+                        num_updates += 1
 
                 # print log to stdout
-                if self.args.meta_verbose is 'full':
+                if self.args.meta_verbose == 'full':
                     print ('Epi.{:<4d} updates{:<4d}| {} | {} by {}'.format(num_episodes, num_updates, info, action[0], by))
 
                 if done:
@@ -171,12 +172,15 @@ class Mesa(EnsembleTrainingEnv):
         by : {'rand', 'mesa'}, string
             The way of selecting actions in the current episode.
         """
-        if self.args.meta_verbose is 'full' or (self.args.meta_verbose != 0 and num_episodes % self.args.meta_verbose == 0):
+        if self.args.meta_verbose == 'full' or (self.args.meta_verbose != 0 and num_episodes % self.args.meta_verbose == 0):
             view_bound = max(-self.args.meta_verbose_mean_episodes, -len(self.scores))
             recent_scores_mean = np.array(self.scores)[view_bound:].mean(axis=0)
-            print ('Epi.{:<4d} updates {:<4d} |last-{}-mean-{}| train {:.3f} | valid {:.3f} | test {:.3f} | by {}'.format(
+            info = 'Epi.{:<4d} updates {:<4d} |last-{}-mean-{}| train {:.3f} | valid {:.3f}'.format(
                 num_episodes, num_updates, self.args.meta_verbose_mean_episodes, self.args.metric, 
-                recent_scores_mean[0], recent_scores_mean[1], recent_scores_mean[2], by))
+                recent_scores_mean[0], recent_scores_mean[1])
+            if self.env.flag_use_test_set:
+                info += ' | test {:.3f}'.format(recent_scores_mean[2])
+            print(info + ' | by {}'.format(by))
         return
 
     def fit(self, X, y, X_valid, y_valid, n_estimators=None, verbose=False):

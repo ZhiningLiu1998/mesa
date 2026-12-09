@@ -26,7 +26,7 @@ from imblearn.combine import (
 
 from sklearn.tree import DecisionTreeClassifier as DT
 from collections import Counter
-from time import clock
+from time import perf_counter
 import pandas as pd
 
 class Error(Exception):
@@ -46,9 +46,9 @@ class Resample_classifier(object):
         self.resample_by = resample_by
 
     def fit(self, X_train, y_train, verbose=False):
-        start_time = clock()
+        start_time = perf_counter()
         X_train_resampled, y_train_resampled = self.resample(X_train, y_train, by=self.resample_by)
-        end_time = clock()
+        end_time = perf_counter()
         self._last_resample_info = 'Resampling method: {}, class distribution from {} to {}, time used {}s'.format(
                 self.resample_by, dict(Counter(y_train)), dict(Counter(y_train_resampled)), end_time - start_time,
                 )
@@ -75,17 +75,17 @@ class Resample_classifier(object):
         elif by == 'CNN':
             sampler = CondensedNearestNeighbour(random_state=random_state)
         elif by == 'ENN':
-            sampler = EditedNearestNeighbours(random_state=random_state)
+            sampler = EditedNearestNeighbours()
         elif by == 'NCR':
-            sampler = NeighbourhoodCleaningRule(random_state=random_state)
+            sampler = NeighbourhoodCleaningRule()
         elif by == 'Tomek':
-            sampler = TomekLinks(random_state=random_state)
+            sampler = TomekLinks()
         elif by == 'ALLKNN':
-            sampler = AllKNN(random_state=random_state)
+            sampler = AllKNN()
         elif by == 'OSS':
             sampler = OneSidedSelection(random_state=random_state)
         elif by == 'NM':
-            sampler = NearMiss(random_state=random_state)
+            sampler = NearMiss()
         elif by == 'CC':
             sampler = ClusterCentroids(random_state=random_state)
         elif by == 'ROS':

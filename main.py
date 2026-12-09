@@ -28,9 +28,9 @@ if __name__ == '__main__':
     runs = 50
     scores_list, time_list = [], []
     for i_run in tqdm(range(runs)):
-        start_time = time.clock()
+        start_time = time.perf_counter()
         mesa.fit(X_train, y_train, X_valid, y_valid, verbose=False)
-        end_time = time.clock()
+        end_time = time.perf_counter()
         time_list.append(end_time - start_time)
         score_train = rater.score(y_train, mesa.predict_proba(X_train)[:,1])
         score_valid = rater.score(y_valid, mesa.predict_proba(X_valid)[:,1])

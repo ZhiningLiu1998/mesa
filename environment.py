@@ -8,6 +8,7 @@ mailto: zhining.liu@outlook.com / v-zhinli@microsoft.com
 import pandas as pd
 import numpy as np
 import sklearn
+from sklearn.exceptions import NotFittedError
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -75,6 +76,11 @@ class Ensemble():
         p : array-like of shape [n_samples, n_classes]
             The class probabilities of the input samples.
         """
+        if not self.estimators_:
+            raise NotFittedError(
+                "No fitted base estimators. For Mesa, call fit(...) after "
+                "meta_fit(...) before prediction."
+            )
         y_pred = np.array(
             [model.predict_proba(X)[:, 1] for model in self.estimators_]
             ).mean(axis=0)
@@ -263,7 +269,7 @@ class EnsembleTrainingEnv(Ensemble):
         info = ''
 
         # fetch environment information if verbose==True
-        if self.args.meta_verbose is 'full' or verbose:
+        if self.args.meta_verbose == 'full' or verbose:
             score_train = self.rater.score(self.y_train, self.y_pred_train_buffer)
             score_test  = self.rater.score(self.y_test,  self.y_pred_test_buffer) if self.flag_use_test_set else 'NULL'
             info = 'k={:<3d}|{}| train {:.3f} | valid {:.3f} | '.format(
